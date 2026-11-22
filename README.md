@@ -116,3 +116,68 @@ Each service uses `.env` files (not committed). Copy from `.env.example` in each
 ## License
 
 Private / Proprietary — EduBlitz DevOps Project
+------- ecs.sh------------
+#!/bin/bash
+# Create ECS Cluster for Jenkins with Service-Linked Role setup
+
+CLUSTER_NAME="jenkins-ecs-cluster"
+REGION="eu-north-1"      # change this if you want a different region
+ROLE_NAME="AWSServiceRoleForECS"
+MAX_ATTEMPTS=6
+WAIT_SECONDS=30
+
+echo "🔑 Checking AWS credentials..."
+aws sts get-caller-identity --output table || { echo "❌ AWS credentials not working."; exit 1; }
+
+echo "🔐 Ensuring ECS Service-Linked Role exists..."
+
+if aws iam get-role --role-name "$ROLE_NAME" >/dev/null 2>&1; then
+    echo "✅ Service-Linked Role already exists."
+else
+    echo "➕ Creating Service-Linked Role..."
+    if aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com >/dev/null; then
+        echo "✅ Service-Linked Role created. Waiting 60 seconds for it to propagate..."
+        sleep 60
+    else
+        echo "❌ Failed to create the Service-Linked Role."
+        echo "   Your user needs the IAMFullAccess policy, or an SCP may be blocking it."
+        exit 1
+    fi
+fi
+
+echo "🚀 Creating ECS Cluster: $CLUSTER_NAME in $REGION"
+
+# Skip creation if the cluster already exists and is ACTIVE
+STATUS=$(aws ecs describe-clusters \
+    --clusters "$CLUSTER_NAME" \
+    --region "$REGION" \
+    --query 'clusters[0].status' \
+    --output text 2>/dev/null)
+
+if [ "$STATUS" = "ACTIVE" ]; then
+    echo "✅ Cluster already exists and is ACTIVE."
+else
+    CREATED=false
+    for ((i = 1; i <= MAX_ATTEMPTS; i++)); do
+        echo "⏳ Attempt $i of $MAX_ATTEMPTS..."
+        if aws ecs create-cluster \
+            --cluster-name "$CLUSTER_NAME" \
+            --region "$REGION" \
+            --capacity-providers FARGATE \
+            --default-capacity-provider-strategy capacityProvider=FARGATE,weight=1 \
+            --settings name=containerInsights,value=enabled >/dev/null; then
+            CREATED=true
+            break
+        fi
+        echo "⚠️  Failed. Waiting $WAIT_SECONDS seconds before retrying..."
+        sleep "$WAIT_SECONDS"
+    done
+
+    if [ "$CREATED" != "true" ]; then
+        echo "❌ Failed to create ECS Cluster after $MAX_ATTEMPTS attempts."
+        exit 1
+    fi
+    echo "✅ ECS Cluster created successfully!"
+fi
+
+echo "Cluster ARN: $(aws ecs describe-clusters --clusters "$CLUSTER_NAME" --region "$REGION" --query 'clusters[0].clusterArn' --output text)"
