@@ -9,7 +9,7 @@ spring:
   data:
     mongodb:
       uri: ${MONGODB_URI:mongodb+srv://Pushkar:Push30@cluster.cwdddzm.mongodb.net/orders_db?appName=edublitz}
-      #                  mongodb+srv://Pushkar:Push30@cluster.cwdddzm.mongodb.net/orders_db?retryWrites=true&w=majority
+      #          mongodb+srv://Pushkar:Push30@cluster.cwdddzm.mongodb.net/orders_db?retryWrites=true&w=majority
       database: orders_db
   jackson:
     default-property-inclusion: non_null
